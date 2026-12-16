@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vesicle-dna"
+version = "0.1.0"
+description = "2D-to-3D Z-stack reconstruction, counting, and 3D length measurement for DNA nanotubes inside oleic acid vesicles."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [
+    { name = "wenbo" }
+]
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.11",
+    "torch>=2.1",
+    "tifffile>=2023.9",
+    "scikit-image>=0.22",
+    "pyyaml>=6.0",
+    "matplotlib>=3.8",
+    "tqdm>=4.66",
+]
+
+[project.optional-dependencies]
+viz = [
+    "napari[all]>=0.4.19",
+]
+dev = [
+    "pytest>=7.4",
+    "ruff>=0.3",
+]
+
+[tool.setuptools.packages.find]
+where = ["src"]

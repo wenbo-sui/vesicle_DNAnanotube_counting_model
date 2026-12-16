@@ -1,0 +1,43 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Data & Checkpoints (keep directory structure via .gitkeep)
+data/simulated/*
+!data/simulated/.gitkeep
+data/real_raw/*
+!data/real_raw/.gitkeep
+data/predictions/*
+!data/predictions/.gitkeep
+checkpoints/
+runs/
+wandb/
+outputs/
+
+# Image / Volume artifacts
+*.tif
+*.tiff
+*.npy
+*.npz
+*.h5
+*.pt
+*.pth
+
+# Jupyter Notebook checkpoints
+.ipynb_checkpoints
+
+# OS / Editor
+.DS_Store
+.vscode/
+.idea/

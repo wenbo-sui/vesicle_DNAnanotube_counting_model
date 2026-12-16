@@ -1,0 +1,38 @@
+# Training Configuration for 2D-to-3D Z-Stack Reconstruction & Filament Tracking
+
+experiment:
+  name: "unet2d3d_vesicle_dna_v1"
+  seed: 42
+  output_dir: "checkpoints"
+
+data:
+  train_samples: 4000
+  val_samples: 500
+  on_the_fly_simulation: true
+  batch_size: 4
+  num_workers: 4
+
+model:
+  architecture: "AsymmetricUNet2Dto3D"
+  in_channels: 1
+  depth_slices: 64
+  base_channels_2d: 32
+  base_channels_3d: 24
+  # Output heads:
+  # - centerline_dist: 1 channel (normalized proximity to filament centerline)
+  # - tangent_field: 3 channels (unit tangent vector dx, dy, dz)
+  # - vesicle_mask: 1 channel (optional 3D vesicle boundary prior)
+  predict_tangent_field: true
+  predict_vesicle_mask: true
+
+loss:
+  centerline_weight: 1.0
+  dice_weight: 1.0
+  tangent_cosine_weight: 0.5
+  vesicle_mask_weight: 0.2
+
+optimizer:
+  lr: 3.0e-4
+  weight_decay: 1.0e-4
+  epochs: 120
+  scheduler: "cosine"

@@ -1,0 +1,43 @@
+# Physical & Optical Simulation Parameters for Vesicle + DNA Nanotubes
+
+volume:
+  # 3D voxel grid size (Z, Y, X)
+  grid_size: [64, 256, 256]
+  # Physical voxel resolution in micrometers (dz, dy, dx)
+  voxel_size_um: [0.25, 0.10, 0.10]
+
+vesicle:
+  # Radius range of oleic acid vesicles (um)
+  radius_range_um: [3.0, 9.0]
+  # Optional faint membrane / background scattering intensity
+  background_intensity: 0.05
+
+nanotube:
+  # Number of DNA nanotubes per vesicle
+  count_range: [1, 15]
+  # Contour length range per nanotube (um)
+  length_range_um: [2.0, 18.0]
+  # Worm-Like Chain (WLC) persistence length Lp (um)
+  persistence_length_um: 4.5
+  # Discretization step along contour (um)
+  step_size_um: 0.05
+  # Effective tube radius for 3D distance map / Gaussian rendering (um)
+  tube_radius_um: 0.12
+
+optics:
+  # Imaging modality: "widefield" or "confocal"
+  modality: "widefield"
+  numerical_aperture: 1.4
+  emission_wavelength_um: 0.52
+  refractive_index: 1.33
+  # Focal plane placement relative to vesicle ("bottom", "top", or "center")
+  # "bottom" is recommended to avoid +/-z PSF symmetry ambiguity
+  focal_plane_anchor: "bottom"
+  focal_offset_um: 0.5
+
+noise:
+  # Peak photon count for Poisson shot noise
+  peak_photons_range: [100.0, 800.0]
+  # Camera readout Gaussian noise std
+  readout_sigma_range: [1.5, 5.0]
+  baseline_offset: 100.0
