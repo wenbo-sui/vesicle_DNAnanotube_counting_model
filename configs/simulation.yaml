@@ -1,43 +1,73 @@
-# Physical & Optical Simulation Parameters for Vesicle + DNA Nanotubes
+# Physical & Optical Simulation Parameters Calibrated to Real Microscope Data
+# Real microscope OME-XML reference: dx = dy = 0.158 um/px, dz = 1.0 um
 
 volume:
-  # 3D voxel grid size (Z, Y, X)
-  grid_size: [64, 256, 256]
+  # 3D voxel grid size (Z, Y, X) - powers of 2 for 2D/3D U-Net compatibility
+  grid_size: [32, 256, 256]
   # Physical voxel resolution in micrometers (dz, dy, dx)
-  voxel_size_um: [0.25, 0.10, 0.10]
+  voxel_size_um: [1.0, 0.158, 0.158]
 
 vesicle:
-  # Radius range of oleic acid vesicles (um)
-  radius_range_um: [3.0, 9.0]
-  # Optional faint membrane / background scattering intensity
-  background_intensity: 0.05
+  # Equatorial radius range of oleic acid vesicles (um); FOV is ~40.4 x 40.4 um
+  radius_range_um: [4.5, 14.5]
+  # Slight 3D ellipsoidal deformation range [min_scale, max_scale] per axis
+  ellipsoid_scale_range: [0.88, 1.08]
+  # Axial flattening factor range (vesicles sitting on coverslip can slightly flatten in Z)
+  z_aspect_range: [0.75, 1.0]
+  # Random XY center jitter around volume center (um)
+  center_jitter_xy_um: 3.0
+  # Faint trapped monomer / lumen fluorescence per voxel (integrates across Z slices in widefield)
+  lumen_intensity_range: [0.003, 0.014]
+  # Subtle membrane shell fluorescence per voxel
+  membrane_intensity_range: [0.008, 0.028]
+  membrane_thickness_um: 0.35
 
 nanotube:
-  # Number of DNA nanotubes per vesicle
-  count_range: [1, 15]
+  # Number of DNA nanotubes per vesicle ( plus empty_vesicle_prob for N=0 negative samples )
+  count_range: [1, 14]
+  empty_vesicle_prob: 0.05
   # Contour length range per nanotube (um)
-  length_range_um: [2.0, 18.0]
-  # Worm-Like Chain (WLC) persistence length Lp (um)
-  persistence_length_um: 4.5
-  # Discretization step along contour (um)
-  step_size_um: 0.05
-  # Effective tube radius for 3D distance map / Gaussian rendering (um)
-  tube_radius_um: 0.12
+  length_range_um: [3.0, 24.0]
+  # Worm-Like Chain (WLC) persistence length Lp range (um) for semi-flexible DNA nanotubes
+  persistence_length_range_um: [3.5, 8.0]
+  # Fraction of nanotubes initialized near the inner spherical wall (cortical buckling/coiling)
+  wall_affinity_prob: 0.55
+  # Discretization step along contour (um) - smaller than min voxel size for continuous rendering
+  step_size_um: 0.06
+  # Effective physical radius for 3D ground-truth centerline Gaussian heatmap (um)
+  gt_centerline_sigma_um: 0.24
+  # Tube-to-tube relative brightness range (simulates single tubes vs brighter bundles)
+  tube_intensity_range: [0.65, 1.45]
+  # Smooth along-contour brightness modulation amplitude
+  along_tube_variation: 0.15
 
 optics:
-  # Imaging modality: "widefield" or "confocal"
+  # Imaging modality: "widefield" (radial diffraction PSF) or "confocal"
   modality: "widefield"
-  numerical_aperture: 1.4
-  emission_wavelength_um: 0.52
-  refractive_index: 1.33
-  # Focal plane placement relative to vesicle ("bottom", "top", or "center")
-  # "bottom" is recommended to avoid +/-z PSF symmetry ambiguity
-  focal_plane_anchor: "bottom"
-  focal_offset_um: 0.5
+  numerical_aperture: 1.30
+  emission_wavelength_um: 0.525
+  refractive_index: 1.333
+  # Focal plane selection for the 2D input image:
+  # "lower_hemisphere" (recommended: sharp lower filaments + asymmetric defocus cue),
+  # "bottom", "equator", or "random_in_vesicle"
+  focal_plane_mode: "lower_hemisphere"
+  # Offset above vesicle bottom pole when focal_plane_mode == "bottom" (um)
+  focal_offset_um: 2.0
+  # Random axial jitter added to chosen focal plane (in slices)
+  focal_jitter_slices: 1
 
 noise:
-  # Peak photon count for Poisson shot noise
-  peak_photons_range: [100.0, 800.0]
-  # Camera readout Gaussian noise std
-  readout_sigma_range: [1.5, 5.0]
-  baseline_offset: 100.0
+  # Peak signal photon count (controls Poisson shot noise SNR)
+  peak_photons_range: [120.0, 650.0]
+  # Smooth uneven background illumination level (relative to peak fluorescence)
+  background_level_range: [0.05, 0.22]
+  # Probability of faint sub-resolution micelle/monomer background puncta
+  debris_prob: 0.45
+  debris_count_range: [2, 12]
+  # Camera sCMOS Gaussian readout noise (in electrons / photons)
+  readout_sigma_range: [2.0, 6.0]
+  # 16-bit camera ADU conversion parameters (matches real ~27000-32000 baseline if saving uint16)
+  camera_gain_adu: 12.0
+  camera_baseline_adu: 28000.0
+  # Optional circular ROI masking probability (matches circularly cropped vesicle datasets)
+  circular_crop_prob: 0.0
