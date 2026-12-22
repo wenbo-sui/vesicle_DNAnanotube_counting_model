@@ -23,6 +23,7 @@ class SimulatedTrainingSample:
     image_2d_uint16: np.ndarray          # (H, W) uint16, raw 16-bit camera ADU frame
     optical_zstack: np.ndarray           # (D, H, W) float32 in [0, 1], simulated noisy optical Z-stack
     clean_zstack: np.ndarray             # (D, H, W) float32 in [0, 1], de-blurred 3D centerline heatmap
+    multiplicity_field: np.ndarray       # (D, H, W) float32 >= 1.0, local strand multiplicity (1, 2, 3...)
     tangent_field: np.ndarray            # (3, D, H, W) float32, 3D unit tangent vector (tz, ty, tx)
     instance_mask: np.ndarray            # (D, H, W) uint16, 0=bg, 1..N=nanotube instance ID
     vesicle_mask: np.ndarray             # (D, H, W) uint8, {0, 1} 3D vesicle lumen mask
@@ -115,6 +116,7 @@ class VesicleNanotubeSimulator:
             image_2d_uint16=noisy.image_2d_uint16,
             optical_zstack=noisy.optical_zstack_norm,
             clean_zstack=geom.clean_zstack,
+            multiplicity_field=geom.multiplicity_field,
             tangent_field=geom.tangent_field,
             instance_mask=geom.instance_mask,
             vesicle_mask=geom.vesicle_mask.astype(np.uint8),

@@ -64,12 +64,12 @@ def test_npz_roundtrip_and_pytorch_dataset(tmp_path: Path) -> None:
     assert loaded["metadata"]["true_count"] == 3
     assert len(loaded["nanotube_curves_um"]) == 3
 
-    ds = VesicleZStackDataset(data_dir=tmp_path, augment=True, random_focal_slice_prob=0.5)
+    ds = VesicleZStackDataset(data_dir=tmp_path, augment=True, target_input_channels=7)
     assert len(ds) == 2
     batch_item = ds[0]
 
     d_dim, h_dim, w_dim = cfg["volume"]["grid_size"]
-    assert batch_item["image_2d"].shape == (1, h_dim, w_dim)
+    assert batch_item["image_2d"].shape == (7, h_dim, w_dim)
     assert batch_item["clean_zstack"].shape == (1, d_dim, h_dim, w_dim)
     assert batch_item["tangent_field"].shape == (3, d_dim, h_dim, w_dim)
     assert batch_item["image_2d"].dtype == torch.float32

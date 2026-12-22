@@ -21,6 +21,8 @@ data/real_raw/*
 data/predictions/*
 !data/predictions/.gitkeep
 checkpoints/
+models/*
+!models/.gitkeep
 runs/
 wandb/
 outputs/

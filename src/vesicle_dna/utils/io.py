@@ -42,6 +42,7 @@ def save_training_sample_npz(
     payload: dict[str, Any] = {
         "image_2d": sample.image_2d.astype(np.float32),
         "clean_zstack": sample.clean_zstack.astype(np.float16),
+        "multiplicity_field": sample.multiplicity_field.astype(np.float16),
         "vesicle_mask": sample.vesicle_mask.astype(np.uint8),
         "curves_zyx_um": curves_concat,
         "curve_offsets": curve_offsets,
@@ -73,6 +74,8 @@ def load_training_sample_npz(npz_path: str | Path) -> dict[str, Any]:
             "nanotube_curves_um": curves,
             "metadata": meta,
         }
+        if "multiplicity_field" in archive:
+            result["multiplicity_field"] = archive["multiplicity_field"].astype(np.float32)
         if "optical_zstack" in archive:
             result["optical_zstack"] = archive["optical_zstack"].astype(np.float32)
         if "tangent_field" in archive:

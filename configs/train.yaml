@@ -1,38 +1,57 @@
-# Training Configuration for 2D-to-3D Z-Stack Reconstruction & Filament Tracking
+# Training Configuration for Sparse Focal-Stack (5-7 slices) -> 3D Z-Stack + Bundle Multiplicity Reconstruction
 
 experiment:
-  name: "unet2d3d_vesicle_dna_v1"
-  seed: 42
+  name: "unet2d3d_vesicle_dna"
+  seed: 108
   output_dir: "checkpoints"
+  final_model_dir: "models"
+  # Warm-start fine-tuning from our 39-epoch pre-trained 3D backbone
+  pretrained_checkpoint: "models/unet2d3d_vesicle_dna_pre_bundle.pt"
 
 data:
+  data_dir: "data/simulated"
   train_samples: 4000
   val_samples: 500
   on_the_fly_simulation: true
-  batch_size: 4
-  num_workers: 4
+  input_slices_channels: 7
+  train_slice_counts: [5, 6, 7]
+  train_slice_probs: [0.25, 0.25, 0.50]
+  val_slice_count: 7
+  z_scan_range: [4, 27]
+  slice_jitter: 1
+  batch_size: 2
+  grad_accum_steps: 2
+  num_workers: 2
 
 model:
   architecture: "AsymmetricUNet2Dto3D"
-  in_channels: 1
-  depth_slices: 64
+  in_channels: 7
+  depth_slices: 32
   base_channels_2d: 32
-  base_channels_3d: 24
+  base_channels_3d: 16
   # Output heads:
   # - centerline_dist: 1 channel (normalized proximity to filament centerline)
-  # - tangent_field: 3 channels (unit tangent vector dx, dy, dz)
-  # - vesicle_mask: 1 channel (optional 3D vesicle boundary prior)
+  # - tangent_field: 3 channels (unit tangent vector dz, dy, dx)
+  # - vesicle_mask: 1 channel (3D vesicle boundary prior)
+  # - multiplicity: 1 channel (sub-diffraction bundle strand count: 1=single, 2=pair, 3=triplet...)
   predict_tangent_field: true
   predict_vesicle_mask: true
+  predict_multiplicity: true
 
 loss:
   centerline_weight: 1.0
   dice_weight: 1.0
   tangent_cosine_weight: 0.5
   vesicle_mask_weight: 0.2
+  multiplicity_weight: 0.4
 
 optimizer:
-  lr: 3.0e-4
+  lr: 1.5e-4
   weight_decay: 1.0e-4
-  epochs: 120
+  epochs: 25
   scheduler: "cosine"
+
+early_stopping:
+  enabled: true
+  patience: 6
+  min_delta: 1.0e-4

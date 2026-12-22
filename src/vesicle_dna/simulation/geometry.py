@@ -22,6 +22,7 @@ class SimulatedVesicleGeometry:
     true_lengths_um: list[float]             # Exact 3D arc length of each nanotube in um
     persistence_lengths_um: list[float]      # Sampled Lp of each nanotube in um
     clean_zstack: np.ndarray                 # (D, H, W) float32 in [0, 1], ideal 3D centerline heatmap
+    multiplicity_field: np.ndarray           # (D, H, W) float32 >= 1.0, local strand multiplicity (1=single, 2=pair, 3=triplet...)
     tangent_field: np.ndarray                # (3, D, H, W) float32, unit tangent (tz, ty, tx) on tubes
     instance_mask: np.ndarray                # (D, H, W) uint16, 0=bg, 1..N=nanotube instance ID
     vesicle_mask: np.ndarray                 # (D, H, W) float32 in {0.0, 1.0}, 3D vesicle interior mask
@@ -141,6 +142,154 @@ def generate_confined_wlc_curve(
         points[k + 1] = pos
 
     return points
+
+
+def _grow_wlc_branch_from_state(
+    start_pos: np.ndarray,
+    start_tangent: np.ndarray,
+    num_steps: int,
+    center_um: np.ndarray,
+    radii_um: np.ndarray,
+    persistence_length_um: float,
+    step_size_um: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Grow a confined WLC free tail of `num_steps` segments starting from (start_pos, start_tangent)."""
+    if num_steps <= 0:
+        return np.empty((0, 3), dtype=np.float64)
+
+    q_soft = 0.86
+    q_max = 0.955
+    pos = start_pos.copy()
+    u = start_tangent / (np.linalg.norm(start_tangent) + 1e-12)
+    # Small initial splay perturbation so a peeling-off strand smoothly diverges from the bundle
+    e1_0, e2_0 = _orthonormal_perp_basis(u)
+    splay = float(rng.uniform(0.10, 0.28))
+    phi = float(rng.uniform(0.0, 2.0 * np.pi))
+    u = u + splay * (np.cos(phi) * e1_0 + np.sin(phi) * e2_0)
+    u /= np.linalg.norm(u) + 1e-12
+
+    angular_sigma = np.sqrt(step_size_um / max(persistence_length_um, 0.2))
+    out = np.empty((num_steps, 3), dtype=np.float64)
+
+    for k in range(num_steps):
+        e1, e2 = _orthonormal_perp_basis(u)
+        d1, d2 = rng.normal(0.0, angular_sigma, size=2)
+        u_cand = u + d1 * e1 + d2 * e2
+        u_cand /= np.linalg.norm(u_cand) + 1e-12
+
+        next_pos = pos + step_size_um * u_cand
+        rel = (next_pos - center_um) / radii_um
+        q = float(np.linalg.norm(rel))
+        if q > q_soft:
+            normal = (next_pos - center_um) / (radii_um ** 2)
+            normal /= np.linalg.norm(normal) + 1e-12
+            outward_dot = float(np.dot(u_cand, normal))
+            penetration = min(1.5, max(0.0, (q - q_soft) / (q_max - q_soft)))
+            if outward_dot > 0.0:
+                u_cand = u_cand - (min(1.0, penetration ** 1.3) * outward_dot) * normal
+            if q > q_max:
+                u_cand = u_cand - 0.35 * (q - q_max + 0.05) * normal
+            u_norm = float(np.linalg.norm(u_cand))
+            u_cand = (-normal) if u_norm < 1e-8 else (u_cand / u_norm)
+            next_pos = pos + step_size_um * u_cand
+            rel_after = (next_pos - center_um) / radii_um
+            q_after = float(np.linalg.norm(rel_after))
+            if q_after > q_max:
+                next_pos = center_um + (q_max / q_after) * (next_pos - center_um)
+                diff = next_pos - pos
+                dn = float(np.linalg.norm(diff))
+                if dn > 1e-9:
+                    u_cand = diff / dn
+
+        pos = next_pos
+        u = u_cand
+        out[k] = pos
+    return out
+
+
+def generate_bundled_follower_curve(
+    parent_curve: np.ndarray,
+    center_um: np.ndarray,
+    radii_um: np.ndarray,
+    contour_length_um: float,
+    persistence_length_um: float,
+    step_size_um: float,
+    overlap_frac_range: tuple[float, float],
+    lateral_offset_um: float,
+    rng: np.random.Generator,
+) -> np.ndarray:
+    """Generate a nanotube that co-bundles sub-diffractionally along part/most of `parent_curve`
+    (e.g. cortical wall bundle) and optionally peels off into independent WLC free ends (Y-forks).
+    """
+    total_steps = max(4, int(round(contour_length_um / step_size_um)))
+    parent_steps = len(parent_curve) - 1
+    ov_frac = float(rng.uniform(overlap_frac_range[0], overlap_frac_range[1]))
+    shared_steps = max(3, min(parent_steps, int(round(total_steps * ov_frac))))
+
+    start_idx = int(rng.integers(0, max(1, parent_steps - shared_steps + 1)))
+    end_idx = start_idx + shared_steps
+    shared_seg = parent_curve[start_idx : end_idx + 1].copy()
+    if rng.uniform() < 0.5:
+        shared_seg = shared_seg[::-1].copy()
+
+    # Apply smooth sub-diffraction (~60 nm) lateral offset projected inward so bundle stays inside vesicle
+    tans = _compute_curve_tangents(shared_seg).astype(np.float64)
+    e1_init, e2_init = _orthonormal_perp_basis(tans[0])
+    angle = float(rng.uniform(0.0, 2.0 * np.pi))
+    offset_dir = np.cos(angle) * e1_init + np.sin(angle) * e2_init
+    offset_mag = float(rng.uniform(0.5 * lateral_offset_um, 1.25 * lateral_offset_um))
+
+    q_max = 0.955
+    for i in range(len(shared_seg)):
+        # Parallel-transport offset perpendicular to local tangent
+        offset_dir = offset_dir - np.dot(offset_dir, tans[i]) * tans[i]
+        nrm = float(np.linalg.norm(offset_dir))
+        if nrm > 1e-8:
+            offset_dir /= nrm
+        cand = shared_seg[i] + offset_mag * offset_dir
+        rel = (cand - center_um) / radii_um
+        q = float(np.linalg.norm(rel))
+        if q > q_max:
+            cand = center_um + (q_max / q) * (cand - center_um)
+        shared_seg[i] = cand
+
+    rem_steps = max(0, total_steps - shared_steps)
+    left_steps = int(rng.integers(0, rem_steps + 1)) if rem_steps > 0 else 0
+    right_steps = rem_steps - left_steps
+
+    parts: list[np.ndarray] = []
+    if left_steps > 0:
+        t_back = -(shared_seg[1] - shared_seg[0])
+        left_branch = _grow_wlc_branch_from_state(
+            start_pos=shared_seg[0],
+            start_tangent=t_back,
+            num_steps=left_steps,
+            center_um=center_um,
+            radii_um=radii_um,
+            persistence_length_um=persistence_length_um,
+            step_size_um=step_size_um,
+            rng=rng,
+        )
+        parts.append(left_branch[::-1])
+
+    parts.append(shared_seg)
+
+    if right_steps > 0:
+        t_fwd = shared_seg[-1] - shared_seg[-2]
+        right_branch = _grow_wlc_branch_from_state(
+            start_pos=shared_seg[-1],
+            start_tangent=t_fwd,
+            num_steps=right_steps,
+            center_um=center_um,
+            radii_um=radii_um,
+            persistence_length_um=persistence_length_um,
+            step_size_um=step_size_um,
+            rng=rng,
+        )
+        parts.append(right_branch)
+
+    return np.concatenate(parts, axis=0)
 
 
 def _splat_trilinear(
@@ -273,13 +422,17 @@ def simulate_vesicle_geometry(
 
     step_size_um = float(nt_cfg.get("step_size_um", 0.06))
     gt_sigma_um = float(nt_cfg.get("gt_centerline_sigma_um", 0.24))
-    wall_prob = float(nt_cfg.get("wall_affinity_prob", 0.55))
+    wall_prob = float(nt_cfg.get("wall_affinity_prob", 0.60))
+    bundle_prob = float(nt_cfg.get("bundle_prob", 0.45))
+    bundle_ov_range = tuple(float(v) for v in nt_cfg.get("bundle_overlap_frac_range", [0.50, 0.96]))
+    bundle_lat_um = float(nt_cfg.get("bundle_lateral_offset_um", 0.06))
     lp_range = nt_cfg.get("persistence_length_range_um", [3.5, 8.0])
     len_range = nt_cfg["length_range_um"]
-    int_range = nt_cfg.get("tube_intensity_range", [0.65, 1.45])
-    along_var = float(nt_cfg.get("along_tube_variation", 0.15))
+    int_range = nt_cfg.get("tube_intensity_range", [0.88, 1.12])
+    along_var = float(nt_cfg.get("along_tube_variation", 0.12))
 
     curves_um: list[np.ndarray] = []
+    wall_flags: list[bool] = []
     true_lengths: list[float] = []
     lps_um: list[float] = []
 
@@ -295,17 +448,35 @@ def simulate_vesicle_geometry(
         tube_id = idx + 1
         target_len = float(rng.uniform(*len_range))
         lp = float(rng.uniform(*lp_range))
-        wall_aff = bool(rng.uniform() < wall_prob)
 
-        curve = generate_confined_wlc_curve(
-            center_um=center_um,
-            radii_um=radii_um,
-            contour_length_um=target_len,
-            persistence_length_um=lp,
-            step_size_um=step_size_um,
-            wall_affinity=wall_aff,
-            rng=rng,
-        )
+        if idx > 0 and bundle_prob > 0.0 and rng.uniform() < bundle_prob:
+            # Prefer bundling onto cortical wall-affiliated tubes (realistic cortical ring/bundle formation)
+            wall_parents = [i for i, wf in enumerate(wall_flags) if wf]
+            parent_idx = int(rng.choice(wall_parents)) if wall_parents else int(rng.integers(0, len(curves_um)))
+            curve = generate_bundled_follower_curve(
+                parent_curve=curves_um[parent_idx].astype(np.float64),
+                center_um=center_um,
+                radii_um=radii_um,
+                contour_length_um=target_len,
+                persistence_length_um=lp,
+                step_size_um=step_size_um,
+                overlap_frac_range=bundle_ov_range,
+                lateral_offset_um=bundle_lat_um,
+                rng=rng,
+            )
+            wall_flags.append(wall_flags[parent_idx])
+        else:
+            wall_aff = bool(rng.uniform() < wall_prob)
+            curve = generate_confined_wlc_curve(
+                center_um=center_um,
+                radii_um=radii_um,
+                contour_length_um=target_len,
+                persistence_length_um=lp,
+                step_size_um=step_size_um,
+                wall_affinity=wall_aff,
+                rng=rng,
+            )
+            wall_flags.append(wall_aff)
         seg_lengths = np.linalg.norm(np.diff(curve, axis=0), axis=1)
         exact_len = float(np.sum(seg_lengths))
 
@@ -336,8 +507,9 @@ def simulate_vesicle_geometry(
 
     fluorescence_3d = fluorescence_3d + tube_emission_vol
 
-    # 4. Build exact 3D ground-truth volumes: clean_zstack, tangent_field, instance_mask
+    # 4. Build exact 3D ground-truth volumes: clean_zstack, multiplicity_field, tangent_field, instance_mask
     clean_zstack = np.zeros(grid_size, dtype=np.float32)
+    multiplicity_field = np.ones(grid_size, dtype=np.float32)
     tangent_field = np.zeros((3, d_dim, h_dim, w_dim), dtype=np.float32)
     instance_mask = np.zeros(grid_size, dtype=np.uint16)
 
@@ -373,27 +545,40 @@ def simulate_vesicle_geometry(
                     (gx + 0.5) * dx,
                 ]
             )
-            tree = cKDTree(all_pts)
-            dists, nearest_idx = tree.query(query_um, k=1, distance_upper_bound=cutoff_um)
-            valid = np.isfinite(dists)
 
+            # Accumulate per-nanotube Gaussian profiles so overlapping sub-diffraction bundles sum linearly
+            sum_heat = np.zeros(len(query_um), dtype=np.float32)
+            max_heat = np.zeros(len(query_um), dtype=np.float32)
+            for c_pts in curves_um:
+                t_i = cKDTree(c_pts)
+                d_i, _ = t_i.query(query_um, k=1, distance_upper_bound=cutoff_um)
+                v_i = np.isfinite(d_i)
+                if np.any(v_i):
+                    h_i = np.exp(-0.5 * (d_i[v_i] / gt_sigma_um) ** 2).astype(np.float32)
+                    sum_heat[v_i] += h_i
+                    max_heat[v_i] = np.maximum(max_heat[v_i], h_i)
+
+            valid = max_heat > 0.0
             if np.any(valid):
                 v_gz = gz[valid]
                 v_gy = gy[valid]
                 v_gx = gx[valid]
-                v_dist = dists[valid].astype(np.float32)
-                v_nidx = nearest_idx[valid]
+                mh = max_heat[valid]
+                sh = sum_heat[valid]
 
-                heat = np.exp(-0.5 * (v_dist / gt_sigma_um) ** 2).astype(np.float32)
-                clean_zstack[v_gz, v_gy, v_gx] = heat
+                clean_zstack[v_gz, v_gy, v_gx] = mh
+                # Profile-invariant local strand multiplicity: 1.0 on single tube, 2.0 on 2-tube bundle, etc.
+                mult_vals = np.where(mh >= 0.12, np.clip(sh / np.maximum(mh, 1e-4), 1.0, 8.0), 1.0)
+                multiplicity_field[v_gz, v_gy, v_gx] = mult_vals.astype(np.float32)
 
-                # Assign tangent vector & instance ID within core filament radius (heat >= 0.25 -> ~1.66 sigma)
-                core = heat >= 0.25
-                if np.any(core):
-                    c_gz = v_gz[core]
-                    c_gy = v_gy[core]
-                    c_gx = v_gx[core]
-                    c_nidx = v_nidx[core]
+                # Assign tangent vector & nearest instance ID within core filament radius (heat >= 0.25)
+                core_mask = mh >= 0.25
+                if np.any(core_mask):
+                    c_gz = v_gz[core_mask]
+                    c_gy = v_gy[core_mask]
+                    c_gx = v_gx[core_mask]
+                    c_query = query_um[valid][core_mask]
+                    _, c_nidx = cKDTree(all_pts).query(c_query, k=1)
                     tangent_field[:, c_gz, c_gy, c_gx] = all_tans[c_nidx].T
                     instance_mask[c_gz, c_gy, c_gx] = all_ids[c_nidx]
 
@@ -406,6 +591,7 @@ def simulate_vesicle_geometry(
         true_lengths_um=true_lengths,
         persistence_lengths_um=lps_um,
         clean_zstack=clean_zstack,
+        multiplicity_field=multiplicity_field,
         tangent_field=tangent_field,
         instance_mask=instance_mask,
         vesicle_mask=vesicle_mask,

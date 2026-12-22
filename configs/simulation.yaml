@@ -31,15 +31,21 @@ nanotube:
   # Worm-Like Chain (WLC) persistence length Lp range (um) for semi-flexible DNA nanotubes
   persistence_length_range_um: [3.5, 8.0]
   # Fraction of nanotubes initialized near the inner spherical wall (cortical buckling/coiling)
-  wall_affinity_prob: 0.55
+  wall_affinity_prob: 0.60
+  # Probability that a subsequent nanotube co-aligns with an existing tube to form a sub-diffraction cortical bundle
+  bundle_prob: 0.45
+  # Fraction of the follower nanotube's contour length that stays bundled before peeling off into free WLC ends
+  bundle_overlap_frac_range: [0.50, 0.96]
+  # Sub-diffraction physical spacing between bundled strands (um, < 0.20 um optical diffraction limit)
+  bundle_lateral_offset_um: 0.06
   # Discretization step along contour (um) - smaller than min voxel size for continuous rendering
   step_size_um: 0.06
   # Effective physical radius for 3D ground-truth centerline Gaussian heatmap (um)
   gt_centerline_sigma_um: 0.24
-  # Tube-to-tube relative brightness range (simulates single tubes vs brighter bundles)
-  tube_intensity_range: [0.65, 1.45]
+  # Intrinsic per-strand relative brightness range (uniform dye labeling; multi-tube bundles add linearly!)
+  tube_intensity_range: [0.88, 1.12]
   # Smooth along-contour brightness modulation amplitude
-  along_tube_variation: 0.15
+  along_tube_variation: 0.12
 
 optics:
   # Imaging modality: "widefield" (radial diffraction PSF) or "confocal"
