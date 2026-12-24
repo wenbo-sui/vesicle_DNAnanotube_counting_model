@@ -21,8 +21,6 @@ data/real_raw/*
 data/predictions/*
 !data/predictions/.gitkeep
 checkpoints/
-models/*
-!models/.gitkeep
 runs/
 wandb/
 outputs/
@@ -35,6 +33,8 @@ outputs/
 *.h5
 *.pt
 *.pth
+!models/*.pt
+!models/*.pth
 
 # Jupyter Notebook checkpoints
 .ipynb_checkpoints
